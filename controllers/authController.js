@@ -39,7 +39,7 @@ exports.register = async (req, res) => {
 
     await user.save();
 
-    // 🔗 Verification link
+    // 🔗 Verification link - Point to backend API, frontend will handle the response
     const verifyLink = `${process.env.APP_URL}/api/auth/verify/${verificationToken}`;
 
     // 📧 Send verification email using Resend
@@ -92,6 +92,59 @@ exports.verifyEmail = async (req, res) => {
     });
 
   } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+/* ================= RESEND VERIFICATION EMAIL ================= */
+exports.resendVerificationEmail = async (req, res) => {
+  try {
+    const { email } = req.body;
+
+    // Validation
+    if (!email) {
+      return res.status(400).json({ message: 'Please provide an email' });
+    }
+
+    const user = await User.findOne({ email });
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    if (user.isVerified) {
+      return res.status(400).json({ message: 'User is already verified' });
+    }
+
+    // Generate new verification token
+    const verificationToken = crypto.randomBytes(32).toString('hex');
+    user.verificationToken = verificationToken;
+    user.verificationTokenExpiry = Date.now() + 60 * 60 * 1000; // 1 hour
+
+    await user.save();
+
+    // 🔗 Verification link
+    const verifyLink = `${process.env.APP_URL}/api/auth/verify/${verificationToken}`;
+
+    // 📧 Send verification email using Resend
+    await resend.emails.send({
+      from: process.env.FROM_EMAIL,
+      to: email,
+      subject: 'Verify your email',
+      html: `
+        <h3>Hello ${user.username}</h3>
+        <p>Please verify your email by clicking the link below:</p>
+        <a href="${verifyLink}">Verify Email</a>
+        <p>This link will expire in 1 hour.</p>
+      `,
+    });
+
+    res.json({
+      message: 'Verification email sent. Please check your inbox.',
+    });
+
+  } catch (error) {
+    console.error(error);
     res.status(500).json({ message: error.message });
   }
 };
